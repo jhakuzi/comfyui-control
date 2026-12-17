@@ -9,11 +9,15 @@ import tempfile
 from PySide6.QtCore import QProcess, QTimer, Qt
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
-    QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+    QScrollArea, QVBoxLayout, QWidget,
 )
 
 from .config import Config, config_path, expand
+from .mdr_theme import (
+    apply_mdr_theme, heading_font, make_card, make_dialog_header, make_divider,
+    mono_font, style_dialog_buttons,
+)
 
 
 PYTHON_COMMANDS = {
@@ -96,23 +100,35 @@ def terminal_command(script: Path):
 class WelcomeDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
+        apply_mdr_theme(self)
         self.choice = ""
         self.setWindowTitle("Set up ComfyUI")
-        self.resize(460, 220)
+        self.resize(480, 260)
         layout = QVBoxLayout(self)
-        title = QLabel("Where is your ComfyUI installation?")
-        title.setStyleSheet("font-size: 17px; font-weight: 600;")
-        layout.addWidget(title)
-        description = QLabel("Choose an existing folder containing main.py, or install a new copy with Comfy CLI.")
-        description.setWordWrap(True)
-        layout.addWidget(description)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(12)
+        layout.addWidget(
+            make_dialog_header(
+                "Where is your ComfyUI installation?",
+                "Choose an existing folder containing main.py, or install a new copy with Comfy CLI.",
+                self,
+            )
+        )
+        card, card_layout = make_card(self, margins=(16, 14, 16, 14), spacing=10)
         existing = QPushButton("Choose existing installation")
+        existing.setMinimumHeight(38)
+        existing.setProperty("variant", "primary")
         install = QPushButton("Install with Comfy CLI")
+        install.setMinimumHeight(38)
+        install.setProperty("variant", "accent-outline")
         existing.clicked.connect(lambda: self._choose("existing"))
         install.clicked.connect(lambda: self._choose("install"))
-        layout.addWidget(existing)
-        layout.addWidget(install)
+        card_layout.addWidget(existing)
+        card_layout.addWidget(install)
+        layout.addWidget(card)
+        layout.addStretch(1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        style_dialog_buttons(buttons)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -124,29 +140,68 @@ class WelcomeDialog(QDialog):
 class InstallDialog(QDialog):
     def __init__(self, parent=None, *, application_style="", close_behavior='ask'):
         super().__init__(parent)
+        apply_mdr_theme(self)
         self.application_style = application_style
         self.close_behavior = close_behavior
         self.setWindowTitle("Install ComfyUI with Comfy CLI")
-        self.resize(670, 700)
+        self.resize(700, 740)
         self.result_config = None
         self.plan = None
         self.result_path = None
         self.script_path = None
         layout = QVBoxLayout(self)
-        introduction = QLabel("1. Use your installed Python 3 and Git; install missing prerequisites if needed.\n2. Choose the new ComfyUI location below.\n3. Open the setup terminal and answer Comfy CLI's prompts.")
-        introduction.setWordWrap(True)
-        layout.addWidget(introduction)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(12)
+
+        layout.addWidget(
+            make_dialog_header(
+                "Install ComfyUI with Comfy CLI",
+                "1. Use your installed Python 3 and Git; install missing prerequisites if needed.\n"
+                "2. Choose the new ComfyUI location below.\n"
+                "3. Open the setup terminal and answer Comfy CLI's prompts.",
+                self,
+            )
+        )
+
+        scroll_content = QWidget()
+        scroll_layout = QVBoxLayout(scroll_content)
+        scroll_layout.setContentsMargins(0, 0, 4, 0)
+        scroll_layout.setSpacing(12)
+
+        # --- Prerequisites Card ---
+        prereq_card, prereq_layout = make_card(scroll_content, margins=(16, 12, 16, 12), spacing=8)
+        prereq_title = QLabel("Prerequisites", prereq_card)
+        prereq_title.setProperty("role", "section-title")
+        prereq_title.setFont(heading_font(12))
+        prereq_layout.addWidget(prereq_title)
+        prereq_layout.addWidget(make_divider(prereq_card))
+
         self.distro = QComboBox()
         self.distro.addItems(PYTHON_COMMANDS)
-        layout.addWidget(self.distro)
+        prereq_layout.addWidget(self.distro)
         self.package_commands = QPlainTextEdit()
+        self.package_commands.setFont(mono_font(10))
         self.package_commands.setReadOnly(True)
-        self.package_commands.setMaximumHeight(120)
-        layout.addWidget(self.package_commands)
+        self.package_commands.setMaximumHeight(110)
+        prereq_layout.addWidget(self.package_commands)
         note = QLabel("Your existing Python 3 is used, including Python 3.14. Run package-manager commands only for missing prerequisites. You can select another installed interpreter below.")
+        note.setProperty("role", "muted")
         note.setWordWrap(True)
-        layout.addWidget(note)
+        prereq_layout.addWidget(note)
+        scroll_layout.addWidget(prereq_card)
+
+        # --- Installation Plan Card ---
+        plan_card, plan_layout = make_card(scroll_content, margins=(16, 12, 16, 12), spacing=10)
+        plan_title = QLabel("Installation Plan", plan_card)
+        plan_title.setProperty("role", "section-title")
+        plan_title.setFont(heading_font(12))
+        plan_layout.addWidget(plan_title)
+        plan_layout.addWidget(make_divider(plan_card))
+
         form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(8)
         self.python = QLineEdit(shutil.which("python3") or "python3")
         self.location = QLineEdit(str(Path.home() / "ComfyUI"))
         self.location.setPlaceholderText("New ComfyUI installation folder")
@@ -156,30 +211,49 @@ class InstallDialog(QDialog):
         form.addRow("Python executable", self._row(self.python, self._browse_python))
         form.addRow("New installation folder", self._row(self.location, self._browse_parent))
         form.addRow("Hardware", self.gpu)
-        layout.addLayout(form)
+        plan_layout.addLayout(form)
+
         self.details = QLabel()
+        self.details.setProperty("role", "muted")
         self.details.setTextFormat(Qt.TextFormat.PlainText)
         self.details.setWordWrap(True)
-        layout.addWidget(self.details)
+        plan_layout.addWidget(self.details)
         self.commands = QPlainTextEdit()
+        self.commands.setFont(mono_font(10))
         self.commands.setReadOnly(True)
-        layout.addWidget(self.commands, 1)
+        self.commands.setMinimumHeight(110)
+        plan_layout.addWidget(self.commands, 1)
+
         row = QHBoxLayout()
+        row.setSpacing(8)
         self.open_terminal = QPushButton("Install ComfyUI")
+        self.open_terminal.setProperty("variant", "primary")
         self.copy_commands = QPushButton("Copy setup commands")
         self.open_terminal.clicked.connect(self._open_terminal)
         self.copy_commands.clicked.connect(lambda: QApplication.clipboard().setText(self.commands.toPlainText()))
         row.addWidget(self.open_terminal)
         row.addWidget(self.copy_commands)
-        layout.addLayout(row)
+        row.addStretch(1)
+        plan_layout.addLayout(row)
+
         self.status = QLabel("Installation output and prompts appear in the terminal. If you run copied commands manually, select the completed folder with Choose existing installation.")
+        self.status.setProperty("role", "secondary")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(self.status)
+        plan_layout.addWidget(self.status)
+        scroll_layout.addWidget(plan_card, 1)
+
+        area = QScrollArea()
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setWidgetResizable(True)
+        area.setWidget(scroll_content)
+        layout.addWidget(area, 1)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.use_installation = buttons.addButton("Use this installation", QDialogButtonBox.ButtonRole.AcceptRole)
         self.use_installation.setEnabled(False)
         self.use_installation.clicked.connect(self._use_installation)
+        style_dialog_buttons(buttons, primary=self.use_installation)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.distro.currentTextChanged.connect(self._update_distro)

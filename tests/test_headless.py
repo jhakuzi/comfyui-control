@@ -221,53 +221,19 @@ def test_port_conflict_reports_failure_and_cleans_up_any_started_server(installa
         wait(lambda: all(not alive(pid) for pid in json.loads(path.read_text())))
 
 
-@pytest.mark.parametrize('ready', [False, True])
-def test_start_waits_for_nfs_probe_then_uses_selected_output(installation, ready):
-    folder, config, settings, launch = installation
-    replace(config, nfs_enabled=True, nfs_server='nas', nfs_export='/images').save()
-    network = folder / 'network'
-    network.mkdir()
-    bootstrap = f'''
-import sys
-import comfyui_control.network_output_widgets as widgets
-original = widgets.specification
-def spec(server, export):
-    return dict(original(server,export),where={str(network)!r})
-widgets.specification = spec
-def worker(operation,*args):
-    return [sys.executable,'-c', 'import time,sys;time.sleep(.25);print(' + repr('{{"ok":true}}' if {ready!r} else '{{"error":"NAS offline"}}') + ');sys.exit(' + str(0 if {ready!r} else 1) + ')']
-widgets.worker_command = worker
-'''
-    runner = launch('--start-server', '--start-webui', bootstrap=bootstrap)
-    wait(lambda: 'server-ready' in runner.text and 'Mobile WebUI: Listening' in runner.text)
-    destination = network if ready else folder / 'output'
-    assert (destination / 'destination.txt').read_text() == str(destination)
-    assert not ((folder / 'output') if ready else network).joinpath('destination.txt').exists()
-    if not ready:
-        assert 'Upload images saved here' in runner.text and 'NAS offline' in runner.text
-    client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    base = f'http://127.0.0.1:{settings.port}'
-    with client.open(base + '/api/session', timeout=3):
-        pass
-    with client.open(base + '/api/state', timeout=3) as response:
-        state = json.load(response)
-    assert state['output_status']['path'] == str(destination)
-    assert state['output_status']['destination'] == ('network' if ready else 'local_fallback')
+def test_headless_legacy_nfs_profile_logs_resolved_output_path_and_uses_existing_output(installation):
+    folder, _, _, launch = installation
+    mounted = folder / 'mounted-output'
+    mounted.mkdir()
+    path = config_path()
+    data = json.loads(path.read_text())
+    data.update(nfs_enabled=True, nfs_server='nas', nfs_export='/images', output_dir=str(mounted))
+    path.write_text(json.dumps(data))
+    runner = launch('--start-server')
+    wait(lambda: 'server-ready' in runner.text)
+    assert str(mounted) in runner.text
+    assert (mounted / 'destination.txt').read_text() == str(mounted)
     assert runner.stop() == 0
-
-
-def test_ctrl_c_during_network_startup_does_not_launch_comfyui(installation):
-    folder, config, _, launch = installation
-    replace(config, nfs_enabled=True, nfs_server='nas', nfs_export='/images').save()
-    bootstrap = '''
-import sys
-import comfyui_control.network_output_widgets as widgets
-widgets.worker_command = lambda *args: [sys.executable,'-c','import time;time.sleep(60)']
-'''
-    runner = launch('--start-server', '--start-webui', bootstrap=bootstrap)
-    wait(lambda: 'Checking network output before starting ComfyUI' in runner.text)
-    assert runner.stop() == 0
-    assert not (folder / 'processes.json').exists()
 
 
 def test_failed_launch_and_exhausted_recovery_exit_with_failure(installation):

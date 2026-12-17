@@ -9,6 +9,9 @@ from PySide6.QtWidgets import (
 
 from .flags import HIP_PRESET, available_flags, validate_groups
 from .config import expand
+from .mdr_theme import (
+    apply_mdr_theme, make_card, make_dialog_header, mono_font, style_dialog_buttons,
+)
 from .script_flags import inspect_script
 
 
@@ -21,16 +24,23 @@ class LaunchFlags(QWidget):
         self._script_arguments = []
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(QLabel("Flags from your ComfyUI installation" if local else "Common flags (local CLI definitions unavailable)"))
+        layout.setSpacing(8)
+        source_label = QLabel("Flags from your ComfyUI installation" if local else "Common flags (local CLI definitions unavailable)")
+        source_label.setProperty("role", "muted")
+        layout.addWidget(source_label)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search flags…")
         layout.addWidget(self.search)
         area = QScrollArea()
+        area.setProperty("panel", "scroll-well")
         area.setWidgetResizable(True)
-        area.setMinimumHeight(130)
-        area.setMaximumHeight(180)
+        area.setMinimumHeight(140)
+        area.setMaximumHeight(190)
         content = QWidget()
         self.grid = QGridLayout(content)
+        self.grid.setContentsMargins(10, 8, 10, 8)
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(6)
         self.checkboxes = {}
         for index, flag in enumerate(self.flags):
             checkbox = QCheckBox(flag.name)
@@ -41,6 +51,7 @@ class LaunchFlags(QWidget):
         area.setWidget(content)
         layout.addWidget(area)
         reserve_row = QHBoxLayout()
+        reserve_row.setSpacing(10)
         self.reserve = QCheckBox("Reserve VRAM (--reserve-vram)")
         self.reserve.setEnabled(reserve_available)
         self.reserve_value = QDoubleSpinBox()
@@ -55,7 +66,9 @@ class LaunchFlags(QWidget):
         reserve_row.addStretch()
         layout.addLayout(reserve_row)
         self.script_label = QLabel("Other arguments already in the script (read-only)")
+        self.script_label.setProperty("role", "secondary")
         self.script_extra = QPlainTextEdit()
+        self.script_extra.setFont(mono_font(10))
         self.script_extra.setReadOnly(True)
         self.script_extra.setMaximumHeight(65)
         layout.addWidget(self.script_label)
@@ -63,8 +76,10 @@ class LaunchFlags(QWidget):
         self.script_label.hide()
         self.script_extra.hide()
         self.extra_label = QLabel("Other arguments")
+        self.extra_label.setProperty("role", "secondary")
         layout.addWidget(self.extra_label)
         self.extra_arguments = QPlainTextEdit()
+        self.extra_arguments.setFont(mono_font(10))
         self.extra_arguments.setPlaceholderText('--listen 127.0.0.1 --port 8188\nQuote paths containing spaces.')
         self.extra_arguments.setMaximumHeight(70)
         layout.addWidget(self.extra_arguments)
@@ -177,21 +192,31 @@ class LaunchFlags(QWidget):
 class LaunchScriptDialog(QDialog):
     def __init__(self, config, parent=None):
         super().__init__(parent)
+        apply_mdr_theme(self)
         self.setWindowTitle("Create launch script — choose flags")
-        self.resize(660, 460)
+        self.resize(680, 520)
         layout = QVBoxLayout(self)
-        explanation = QLabel("Use the selected Python environment, set the HIP allocator, and launch with these flags:")
-        explanation.setWordWrap(True)
-        layout.addWidget(explanation)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(12)
+        layout.addWidget(
+            make_dialog_header(
+                "Create launch script",
+                "Use the selected Python environment, set the HIP allocator, and launch with these flags:",
+                self,
+            )
+        )
         arguments = config.arguments or shlex.join(HIP_PRESET)
         if config.mode == "script" and not config.managed_script and config.script.strip():
             inspected = inspect_script(expand(config.script))
             if inspected.arguments:
                 arguments = " ".join(part for part in (shlex.join(inspected.arguments), config.arguments) if part)
-        self.options = LaunchFlags(config.directory, arguments)
-        layout.addWidget(self.options)
+        card, card_layout = make_card(self, margins=(16, 14, 16, 14), spacing=10)
+        self.options = LaunchFlags(config.directory, arguments, card)
+        card_layout.addWidget(self.options)
+        layout.addWidget(card, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Save).setText("Choose script file")
+        style_dialog_buttons(buttons, primary=QDialogButtonBox.StandardButton.Save)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)

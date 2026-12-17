@@ -268,16 +268,11 @@ def test_switching_scripts_clears_managed_mode(app, tmp_path, monkeypatch):
     assert not Config.load().managed_script
 
 
-def test_update_method_selection_persists_and_is_locked_during_update(app, tmp_path, monkeypatch):
+def test_update_uses_comfy_cli_and_persists_override_in_settings(app, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "settings"))
     (tmp_path / "main.py").touch()
     window = MainWindow(Config(comfy_dir=str(tmp_path)))
-    window.update_method.setCurrentIndex(window.update_method.findData("cli"))
-    assert Config.load().update_method == "cli"
-    window._state_changed("updating")
-    assert not window.update_method.isEnabled()
-    window._state_changed("stopped")
-    assert window.update_method.isEnabled()
+    assert not hasattr(window, "update_method")
     with patch("comfyui_control.app.UpdateDialog") as dialog_class, patch.object(window.controller, "update") as update:
         dialog_class.return_value.exec.return_value = QDialog.DialogCode.Accepted
         dialog_class.return_value.result_config = window.controller.config
@@ -285,7 +280,9 @@ def test_update_method_selection_persists_and_is_locked_during_update(app, tmp_p
     assert dialog_class.call_args.args[0].update_method == "cli"
     update.assert_called_once()
     dialog = SettingsDialog(window.controller.config)
-    assert not dialog.requirements.isEnabled()
+    assert not hasattr(dialog, "update_method")
+    assert not hasattr(dialog, "requirements")
+    assert not hasattr(dialog, "network_fields")
     dialog.comfy_cli.setText("/path with spaces/comfy")
     dialog._save()
     assert Config.load().comfy_cli == "/path with spaces/comfy"
@@ -305,7 +302,7 @@ def test_update_dialog_choice_is_saved_before_starting(app, tmp_path, monkeypatc
         update.assert_called_once()
     assert Config.load() == chosen
     assert window.controller.config == chosen
-    assert window.update_method.currentData() == "cli"
+    window.close()
 
 
 def test_cancel_update_does_not_change_settings_or_stop_server(app, tmp_path):
@@ -320,6 +317,7 @@ def test_cancel_update_does_not_change_settings_or_stop_server(app, tmp_path):
 
 
 def test_header_columns_align_and_stay_put_when_status_changes(app, tmp_path):
+    from PySide6.QtCore import QPoint
     (tmp_path / "main.py").touch()
     window = MainWindow(Config(comfy_dir=str(tmp_path)))
     window.crash_log.show()
@@ -327,19 +325,17 @@ def test_header_columns_align_and_stay_put_when_status_changes(app, tmp_path):
     for width in (680, 800):
         window.resize(width, 570)
         app.processEvents()
-        original_left = window.setup_button.x()
+        original_status_pos = window.status.mapTo(window, QPoint(0, 0))
+        original_open_right = window.open_comfy_button.mapTo(window, QPoint(window.open_comfy_button.width(), 0)).x()
         for state in ("stopped", "running", "updating", "stopping"):
             window._state_changed(state)
             app.processEvents()
-            assert window.setup_button.x() == window.create_script_button.x() == original_left
-            assert window.setup_button.width() == window.create_script_button.width()
-            assert window.status.x() == window.change_folder.x()
-            assert window.status.width() == window.change_folder.width()
-            assert window.crash_log.x() == window.change_folder.x()
-            assert window.crash_log.size() == window.change_folder.size()
-            assert window.crash_log.y() == window.setup_button.y()
-            assert window.status.y() > window.change_folder.geometry().bottom()
-            assert window.setup_button.height() == window.create_script_button.height() == window.change_folder.height()
+            assert window.status.mapTo(window, QPoint(0, 0)) == original_status_pos
+            assert window.open_comfy_button.mapTo(window, QPoint(window.open_comfy_button.width(), 0)).x() == original_open_right
+            assert window.start_stop.mapTo(window, QPoint(0, 0)).y() == window.restart.mapTo(window, QPoint(0, 0)).y()
+            assert window.start_stop.height() == window.restart.height()
+            assert window.crash_log.isVisible()
+            assert window.open_comfy_button.mapTo(window, QPoint(window.open_comfy_button.width(), 0)).x() <= window.width()
     window.close()
 
 
