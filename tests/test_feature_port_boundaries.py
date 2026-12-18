@@ -23,6 +23,7 @@ ACTIVE_ASSETS = {'feature_generate.js', 'feature_generate.css', 'feature_image_a
 GENERATE_INTEGRATION = {'comfyui_control/mobile/web/' + name for name in ('index.html', 'app.js', 'sw.js')}
 QT_REDESIGN_PROTOTYPE = {
     'comfyui_control/app.py',
+    'comfyui_control/assets/comfyui-control.png',
     'comfyui_control/cli.py',
     'comfyui_control/config.py',
     'comfyui_control/controller.py',
