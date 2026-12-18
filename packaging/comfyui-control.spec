@@ -1,6 +1,6 @@
 Name:           comfyui-control
 Version:        1.2.2
-Release:        1.qmltest.2%{?dist}
+Release:        1%{?dist}
 Summary:        A compact Qt controller for a local ComfyUI installation
 
 License:        MIT
@@ -62,14 +62,6 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %{_datadir}/icons/hicolor/512x512/apps/mdr-render-aperture.png
 
 %changelog
-* Fri Dec 18 2026 ComfyUI Control contributors - 1.2.2-1.qmltest.2
-- Install launcher icon as mdr-render-aperture.png to bypass KDE icon cache collision
-
-* Fri Dec 18 2026 ComfyUI Control contributors - 1.2.2-1.qmltest.1
-- Fedora 45 test package from prototype/mdr-render-qml (54fc44a)
-- Replace desktop launcher icon with 512x512 MDR Render aperture PNG
-- Include QML resource tree in Python package data and RPM files
-
 * Tue Oct 27 2026 ComfyUI Control contributors - 1.2.2-1
 - Map connected prompts, numbered LoRA stacks and combined dimensions
 - Group sampling stages and center the Gallery progress dock
