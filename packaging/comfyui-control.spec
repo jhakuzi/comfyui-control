@@ -46,11 +46,11 @@ sed -i 's/PySide6-Essentials/PySide6/' pyproject.toml
 %pyproject_install
 %pyproject_save_files comfyui_control
 desktop-file-install --dir=%{buildroot}%{_datadir}/applications packaging/%{name}.desktop
-install -Dpm 0644 comfyui_control/assets/comfyui-control.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/%{name}.png
+install -Dpm 0644 comfyui_control/assets/comfyui-control.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/mdr-render-aperture.png
 install -Dpm 0644 packaging/README.md %{buildroot}%{_docdir}/%{name}/RPM.md
 
 %check
-QT_QPA_PLATFORM=offscreen %pytest
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software %pytest
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 
 %files -f %{pyproject_files}
@@ -59,7 +59,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %doc %{_docdir}/%{name}/RPM.md
 %{_bindir}/%{name}
 %{_datadir}/applications/%{name}.desktop
-%{_datadir}/icons/hicolor/256x256/apps/%{name}.png
+%{_datadir}/icons/hicolor/512x512/apps/mdr-render-aperture.png
 
 %changelog
 * Tue Oct 27 2026 ComfyUI Control contributors - 1.2.2-1

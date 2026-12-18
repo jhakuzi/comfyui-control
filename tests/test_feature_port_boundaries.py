@@ -21,11 +21,28 @@ ACTIVE_ASSETS = {'feature_generate.js', 'feature_generate.css', 'feature_image_a
                  'feature_image_api.js', 'feature_image_workflows.js', 'presentation_desktop.js', 'presentation_desktop.css',
                  'presentation_phone.css', 'feature_gallery_library.js', 'feature_gallery_library.css', 'feature_gallery_bulk.js', 'feature_image_confirm.js'}
 GENERATE_INTEGRATION = {'comfyui_control/mobile/web/' + name for name in ('index.html', 'app.js', 'sw.js')}
+QT_REDESIGN_PROTOTYPE = {
+    'comfyui_control/app.py',
+    'comfyui_control/assets/comfyui-control.png',
+    'comfyui_control/cli.py',
+    'comfyui_control/config.py',
+    'comfyui_control/controller.py',
+    'comfyui_control/flag_widgets.py',
+    'comfyui_control/headless.py',
+    'comfyui_control/mobile_widgets.py',
+    'comfyui_control/monitor_widgets.py',
+    'comfyui_control/network_output_widgets.py',
+    'comfyui_control/recovery_widgets.py',
+    'comfyui_control/setup.py',
+    'comfyui_control/update_widgets.py',
+    'packaging/comfyui-control.spec',
+    'pyproject.toml',
+}
 
 
 def test_existing_main_assets_ui_settings_and_versions_are_unchanged():
     for relative, expected in BASELINE['files'].items():
-        if relative in GENERATE_INTEGRATION:
+        if relative in GENERATE_INTEGRATION or relative in QT_REDESIGN_PROTOTYPE:
             continue
         content = (ROOT / relative).read_bytes()
         if relative == 'pyproject.toml':

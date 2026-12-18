@@ -19,6 +19,7 @@ include = ["comfyui_control*"]
 [tool.setuptools.package-data]
 comfyui_control = ["assets/*.png", "assets/workflows/*.json"]
 "comfyui_control.mobile" = ["web/*"]
+"comfyui_control.qml_ui" = ["qml/*.qml", "qml/*/*.qml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

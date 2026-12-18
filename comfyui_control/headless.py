@@ -12,7 +12,6 @@ from .hardware import HardwareReader
 from .hardware_worker import Sample
 from .mobile.runtime import MobileRuntime
 from .mobile.settings import MobileSettings
-from .network_output_widgets import NetworkOutput
 
 
 class TerminalSession(QObject):
@@ -21,8 +20,6 @@ class TerminalSession(QObject):
     def __init__(self, config, mobile_settings, *, start_server, start_webui, parent=None):
         super().__init__(parent)
         self.controller = Controller(config, self)
-        self.network = NetworkOutput(self)
-        self.controller.output_selector = self.network.select
         self.mobile = MobileRuntime(self)
         self.settings = replace(mobile_settings, enabled=start_webui)
         self.start_server = start_server
@@ -42,8 +39,6 @@ class TerminalSession(QObject):
         self.controller.problem.connect(self._problem)
         self.controller.recovery.connect(lambda text: self._message(text) if text else None)
         self.controller.changed.connect(self._state_changed)
-        self.network.changed.connect(self._network_changed)
-        self.network.notification.connect(self._message)
         self.mobile.changed.connect(self._mobile_changed)
         self.mobile.monitoring_requested.connect(self._hardware_demand)
         # Returning to Python regularly also makes Unix signals responsive while
@@ -70,36 +65,19 @@ class TerminalSession(QObject):
     def start(self):
         self.timer.start()
         self._message(f'{__version__} — terminal mode. Press Ctrl+C to stop.')
-        self.network.configure(self.controller.config)
+        if self.controller.config.legacy_nfs_notice:
+            self._message(self.controller.config.legacy_nfs_notice)
         if self.start_webui:
             self.mobile.configure(self.settings, self.controller.config, self.controller.state)
         self.initializing = False
-        if self.pending_start and self.controller.config.nfs_enabled and self.controller.config.nfs_auto_connect:
-            self._message('Checking network output before starting ComfyUI.')
-        # configure() schedules an automatic NFS probe first. Do not launch in
-        # its synchronous changed signal before that queued check has started.
         QTimer.singleShot(0, self._maybe_start)
 
-    def _network_changed(self):
-        if self._closing:
-            return
-        if self.controller.process is None and self.controller.state in {'stopped', 'crashed'}:
-            self.controller.config = self.network.select(self.controller.config)
-        self.mobile.update_desktop(self.controller.config, self.controller.state)
-        self.mobile.update_output_status(self.network.status(self.controller.config))
-        if not self.initializing:
-            self._maybe_start()
-
     def _maybe_start(self):
-        if self._closing or self.stop_signal or self.initializing or not self.pending_start or self.network.job:
+        if self._closing or self.stop_signal or self.initializing or not self.pending_start:
             return
         self.pending_start = False
         self.controller.start()
         self.mobile.update_desktop(self.controller.config, self.controller.state)
-        status = self.network.status(self.controller.config)
-        self.mobile.update_output_status(status)
-        if status.get('message'):
-            self._message(status['message'])
         QTimer.singleShot(0, self._check_controller)
 
     def _state_changed(self, state):
@@ -121,9 +99,7 @@ class TerminalSession(QObject):
             return
         self._message('Mobile WebUI: ' + status + (f' · {url}' if url else ''))
         if status == 'Listening':
-            # NFS may have finished while the HTTP thread was initializing.
             self.mobile.update_desktop(self.controller.config, self.controller.state)
-            self.mobile.update_output_status(self.network.status(self.controller.config))
         if status.startswith(('Not started:', 'Could not start Mobile WebUI:')):
             self.shutdown(1)
 
@@ -155,7 +131,6 @@ class TerminalSession(QObject):
         self.exit_code = exit_code
         self.pending_start = False
         self.hardware_timer.stop()
-        self.network.stop()
         self._message('Stopping terminal session.')
         self.mobile.stop()
         self.controller.shutdown()

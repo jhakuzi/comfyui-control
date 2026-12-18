@@ -144,3 +144,33 @@ def test_environment_folder_preserves_python_symlink_and_supports_virtualenv_lay
     command, environment = config.cli_update()
     assert command[0] == str(cli)
     assert environment["VIRTUAL_ENV"] == str(prefix)
+
+
+def test_legacy_nfs_and_git_profile_loads_safely_without_redirecting_or_updating(tmp_path):
+    (tmp_path / "main.py").touch()
+    mounted = tmp_path / "mounted-nas"
+    path = tmp_path / "config.json"
+    legacy = {
+        "comfy_dir": str(tmp_path),
+        "update_method": "git",
+        "install_requirements": True,
+        "nfs_enabled": True,
+        "nfs_server": "nas.local",
+        "nfs_export": "/images",
+        "nfs_auto_connect": True,
+        "output_dir": str(mounted),
+    }
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    loaded = Config.load(path)
+    assert loaded.update_method == "cli"
+    assert loaded.folder("output") == mounted
+    assert loaded.legacy_nfs_output_path == str(mounted)
+    assert str(mounted) in loaded.legacy_nfs_notice
+
+    # Without a custom output_dir, old NFS profile reports default directory clearly.
+    legacy.pop("output_dir")
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    loaded_default = Config.load(path)
+    assert loaded_default.folder("output") == tmp_path / "output"
+    assert loaded_default.legacy_nfs_output_path == str(tmp_path / "output")
+    assert str(tmp_path / "output") in loaded_default.legacy_nfs_notice

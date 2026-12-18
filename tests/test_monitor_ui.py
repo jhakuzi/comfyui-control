@@ -82,14 +82,10 @@ def test_idle_crash_history_does_not_take_terminal_space(app,tmp_path,monkeypatc
     QTest.qWait(40)
     monitor=window.monitor
     assert not window.crash_notice.isVisible()
-    assert window.log.height()>=300
+    assert not window.console_body.isVisible()
+    assert window.main_scroll.height()>=300
     assert window.crash_log.isVisible()
     original=window.crash_log.geometry()
-    assert window.crash_log.x()==window.change_folder.x()
-    assert window.crash_log.size()==window.change_folder.size()
-    assert window.crash_log.y()==window.setup_button.y()
-    assert window.status.y()>window.change_folder.geometry().bottom()
-    assert window.log.y()-monitor.geometry().bottom()-1==window.centralWidget().layout().spacing()
     monitor.toggle.setChecked(False)
     QTest.qWait(40)
     assert window.crash_log.isVisible()
@@ -98,11 +94,12 @@ def test_idle_crash_history_does_not_take_terminal_space(app,tmp_path,monkeypatc
     window._set_config(replace(window.controller.config,monitoring_enabled=False))
     QTest.qWait(40)
     assert not monitor.isVisible() and window.crash_log.isVisible()
+    assert window.monitoring_off_notice.isVisible()
     assert window.crash_log.geometry()==original
     assert not window.crash_notice.isVisible()
     window._set_config(replace(window.controller.config,monitoring_enabled=True))
     QTest.qWait(40)
-    assert monitor.isVisible() and window.crash_log.isVisible()
+    assert monitor.isVisible() and not window.monitoring_off_notice.isVisible() and window.crash_log.isVisible()
     assert window.crash_log.geometry()==original
     window.close()
 
@@ -155,9 +152,9 @@ def test_monitor_text_remains_visible_when_wrapped_or_font_scaled(app,tmp_path,m
         assert form.itemAtPosition(2,0).widget().y()==monitor.timing.y()
         assert monitor.utilization.y()>monitor.hardware.geometry().bottom()
         assert monitor.timing.y()>monitor.utilization.geometry().bottom()
-        assert not monitor.geometry().intersects(window.log.geometry())
-        assert window.config_button.mapTo(window,QPoint(0,window.config_button.height())).y()<=window.height()
-        assert monitor.timing.text()=='Current -- · Average --'
+        assert window.main_scroll.mapTo(window,QPoint(0,window.main_scroll.height())).y()<=window.console_card.mapTo(window,QPoint(0,0)).y()
+        assert window.console_card.mapTo(window,QPoint(0,window.console_card.height())).y()<=window.height()
+        assert monitor.timing.text()=='Current Unavailable · Average Unavailable'
         assert ' W' not in monitor.hardware.text()
     height=monitor.height()
     monitor.toggle.setChecked(False)

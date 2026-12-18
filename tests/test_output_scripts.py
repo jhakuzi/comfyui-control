@@ -74,15 +74,13 @@ python main.py \\
     return base, comfy, script
 
 
-@pytest.mark.parametrize('network', [False, True])
-def test_reported_script_is_updated_and_actual_files_follow_folder_and_gallery(app, installation, network):
+@pytest.mark.parametrize('custom_name', ['already mounted NAS folder with spaces', 'local custom output'])
+def test_reported_script_is_updated_and_actual_files_follow_folder_and_gallery(app, installation, custom_name):
     base, comfy, script = installation
     original = script.read_bytes()
-    selected = base / 'already mounted NAS folder with spaces'
+    selected = base / custom_name
     config = Config(comfy_dir=str(comfy), python=str(base / 'comfy-env/bin/python'), mode='script',
-                    script=str(script), output_dir=str(selected), nfs_enabled=network,
-                    nfs_server='192.0.2.10', nfs_export='/images', nfs_auto_connect=False,
-                    monitoring_enabled=False)
+                    script=str(script), output_dir=str(selected), monitoring_enabled=False)
     dialog = SettingsDialog(config)
     with patch.object(QMessageBox, 'warning') as warning:
         dialog._save()
@@ -97,7 +95,7 @@ def test_reported_script_is_updated_and_actual_files_follow_folder_and_gallery(a
     assert inspect_script(script).forwards_arguments
     config.validate()
     subprocess.run(['/bin/bash', '-n', str(script)], check=True)
-    output = comfy / 'output' if network else selected
+    output = selected
     controller = Controller(config)
     logs, problems = [], []
     controller.output.connect(logs.append)
@@ -119,7 +117,7 @@ def test_reported_script_is_updated_and_actual_files_follow_folder_and_gallery(a
         assert service.local_image(images[0]) == output / 'generated.png'
     asyncio.run(gallery())
     # Choosing another existing local mount does not require another rewrite.
-    next_config = replace(config, nfs_enabled=False, output_dir=str(base / 'another mount'))
+    next_config = replace(config, output_dir=str(base / 'another mount'))
     second = SettingsDialog(next_config)
     second._save()
     assert second.script_backup is None
@@ -234,19 +232,19 @@ def test_failed_backup_is_not_left_as_a_misleading_partial_original(tmp_path):
 
 
 @pytest.mark.parametrize('choice', ['save', 'cancel'])
-def test_complex_script_can_save_mount_settings_without_starting_wrong_output(app, installation, choice):
+def test_complex_script_handles_output_folder_prompt_without_guessing_rewrite(app, installation, choice):
     base, comfy, script = installation
     script.write_text('custom_launcher --my-setup\n')
-    config = Config(comfy_dir=str(comfy), mode='script', script=str(script), nfs_enabled=True,
-                    nfs_server='nas', nfs_export='/images', nfs_auto_connect=False)
+    custom_out = base / 'mounted-output'
+    config = Config(comfy_dir=str(comfy), mode='script', script=str(script), output_dir=str(custom_out))
     dialog = SettingsDialog(config)
     def choose(box):
         assert 'identify' in box.text()
-        assert 'before any NAS connection' in box.informativeText()
+        assert 'selected output folder' in box.informativeText()
         assert 'single Python main.py' in box.informativeText()
         assert str(script) in box.detailedText()
         assert box.defaultButton() == box.button(QMessageBox.StandardButton.Cancel)
-        button = next(button for button in box.buttons() if button.text() == 'Save settings for mount setup') if choice == 'save' else box.button(QMessageBox.StandardButton.Cancel)
+        button = next(button for button in box.buttons() if button.text() == 'Save settings') if choice == 'save' else box.button(QMessageBox.StandardButton.Cancel)
         button.click()
         return 0
     with patch.object(QMessageBox, 'exec', choose):
@@ -254,7 +252,7 @@ def test_complex_script_can_save_mount_settings_without_starting_wrong_output(ap
     assert script.read_text() == 'custom_launcher --my-setup\n'
     assert not list(base.glob('*.bak-*'))
     if choice == 'save':
-        assert Config.load().nfs_enabled and dialog.result_config
+        assert Config.load().output_dir == str(custom_out) and dialog.result_config
         with pytest.raises(OutputScriptError, match='cannot identify'):
             dialog.result_config.validate()
         controller = Controller(dialog.result_config)

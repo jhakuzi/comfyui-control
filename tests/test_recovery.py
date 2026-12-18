@@ -84,6 +84,7 @@ def test_pending_recovery_cancelled_by_lifecycle_actions(owned,monkeypatch,actio
         retry(c)
         assert 'settings changed' in notices[-1]
     elif action=='update':
+        monkeypatch.setattr(Config,'cli_update',lambda self: (['comfy','update'],{}))
         monkeypatch.setattr(c,'_begin_update',lambda: c._state('updating'))
         c.update()
         assert c.state=='updating'

@@ -61,9 +61,8 @@ class Config:
     arguments: str = ""
     output_dir: str = ""
     models_dir: str = ""
-    install_requirements: bool = False
     managed_script: bool = False
-    update_method: str = "git"
+    update_method: str = "cli"
     comfy_cli: str = ""
     monitoring_enabled: bool = True
     monitor_expanded: bool = False
@@ -72,39 +71,49 @@ class Config:
     restart_backoff: int = 2
     application_style: str = ""
     close_behavior: str = 'ask'
-    nfs_enabled: bool = False
-    nfs_server: str = ""
-    nfs_export: str = ""
-    nfs_auto_connect: bool = True
     session_output_dir: str = field(default='', metadata={'runtime': True})
     session_network_output: bool = field(default=False, metadata={'runtime': True})
+    legacy_nfs_notice: str = field(default='', metadata={'runtime': True})
+    legacy_nfs_output_path: str = field(default='', metadata={'runtime': True})
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
         path = path or config_path()
         if not path.exists():
             return cls()
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
             raise ValueError("Configuration must be a JSON object.")
+        for legacy_bool in ("install_requirements", "nfs_enabled", "nfs_auto_connect"):
+            if legacy_bool in raw and type(raw[legacy_bool]) is not bool:
+                raise ValueError(f"Invalid value for {legacy_bool}.")
+        for legacy_str in ("nfs_server", "nfs_export"):
+            if legacy_str in raw and type(raw[legacy_str]) is not str:
+                raise ValueError(f"Invalid value for {legacy_str}.")
         accepted = {f.name for f in fields(cls) if not f.metadata.get('runtime')}
-        data = {k: v for k, v in data.items() if k in accepted}
+        data = {k: v for k, v in raw.items() if k in accepted}
         for key, value in data.items():
-            expected = bool if key in ("install_requirements", "managed_script", "monitoring_enabled", "monitor_expanded", "auto_restart", "nfs_enabled", "nfs_auto_connect") else int if key in ("restart_limit", "restart_backoff") else str
+            expected = bool if key in ("managed_script", "monitoring_enabled", "monitor_expanded", "auto_restart") else int if key in ("restart_limit", "restart_backoff") else str
             if type(value) is not expected:
                 raise ValueError(f"Invalid value for {key}.")
         if data.get("mode", "python") not in ("python", "script"):
             raise ValueError("Unknown launch mode.")
-        if data.get("update_method", "git") not in ("git", "cli"):
+        if data.get("update_method", "cli") not in ("git", "cli"):
             raise ValueError("Unknown update method.")
+        data["update_method"] = "cli"
         if data.get('close_behavior', 'ask') not in ('ask', 'tray', 'quit'):
             raise ValueError('Unknown close button action. Choose ask, tray or quit.')
         if not 1 <= data.get('restart_limit', 3) <= 20 or not 1 <= data.get('restart_backoff', 2) <= 60:
             raise ValueError('Recovery requires 1–20 attempts and a 1–60 second initial delay.')
         result = cls(**data)
-        if result.nfs_enabled:
-            from .network_output import specification
-            specification(result.nfs_server, result.nfs_export)
+        if raw.get("nfs_enabled") is True:
+            resolved = str(result.folder("output"))
+            result.legacy_nfs_output_path = resolved
+            result.legacy_nfs_notice = (
+                "Dedicated NFS mount management was removed; nothing was unmounted, moved, or redirected. "
+                f"ComfyUI will use this output path: {resolved} "
+                "(choose a local or already-mounted folder in Settings -> Output folder if needed)."
+            )
         return result
 
     def save(self, path: Path | None = None) -> None:
@@ -170,11 +179,9 @@ class Config:
 
     @property
     def routes_output(self):
-        return self.nfs_enabled or bool(self.output_dir.strip())
+        return bool(self.output_dir.strip())
 
     def folder(self, kind: str) -> Path:
-        if kind == 'output' and self.nfs_enabled:
-            return expand(self.session_output_dir) if self.session_output_dir else self.directory / 'output'
         override = self.output_dir if kind == "output" else self.models_dir
         return expand(override) if override.strip() else self.directory / kind
 
@@ -211,9 +218,6 @@ class Config:
         if not self.comfy_dir.strip() or not (self.directory / "main.py").is_file():
             raise ValueError("Choose the ComfyUI folder containing main.py.")
         self.command()  # Validate argument quoting before starting anything.
-        if self.nfs_enabled:
-            from .network_output import specification
-            specification(self.nfs_server, self.nfs_export)
         if self.mode == "script":
             if not self.script.strip() or not expand(self.script).is_file():
                 raise ValueError("Choose an existing Bash launch script.")
