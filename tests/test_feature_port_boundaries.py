@@ -35,6 +35,8 @@ QT_REDESIGN_PROTOTYPE = {
     'comfyui_control/recovery_widgets.py',
     'comfyui_control/setup.py',
     'comfyui_control/update_widgets.py',
+    'packaging/comfyui-control.spec',
+    'pyproject.toml',
 }
 
 

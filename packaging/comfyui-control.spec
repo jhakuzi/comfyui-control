@@ -1,6 +1,6 @@
 Name:           comfyui-control
 Version:        1.2.2
-Release:        1%{?dist}
+Release:        1.qmltest.1%{?dist}
 Summary:        A compact Qt controller for a local ComfyUI installation
 
 License:        MIT
@@ -46,11 +46,11 @@ sed -i 's/PySide6-Essentials/PySide6/' pyproject.toml
 %pyproject_install
 %pyproject_save_files comfyui_control
 desktop-file-install --dir=%{buildroot}%{_datadir}/applications packaging/%{name}.desktop
-install -Dpm 0644 comfyui_control/assets/comfyui-control.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/%{name}.png
+install -Dpm 0644 comfyui_control/assets/comfyui-control.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/%{name}.png
 install -Dpm 0644 packaging/README.md %{buildroot}%{_docdir}/%{name}/RPM.md
 
 %check
-QT_QPA_PLATFORM=offscreen %pytest
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software %pytest
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 
 %files -f %{pyproject_files}
@@ -59,9 +59,14 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %doc %{_docdir}/%{name}/RPM.md
 %{_bindir}/%{name}
 %{_datadir}/applications/%{name}.desktop
-%{_datadir}/icons/hicolor/256x256/apps/%{name}.png
+%{_datadir}/icons/hicolor/512x512/apps/%{name}.png
 
 %changelog
+* Fri Dec 18 2026 ComfyUI Control contributors - 1.2.2-1.qmltest.1
+- Fedora 45 test package from prototype/mdr-render-qml (54fc44a)
+- Replace desktop launcher icon with 512x512 MDR Render aperture PNG
+- Include QML resource tree in Python package data and RPM files
+
 * Tue Oct 27 2026 ComfyUI Control contributors - 1.2.2-1
 - Map connected prompts, numbered LoRA stacks and combined dimensions
 - Group sampling stages and center the Gallery progress dock
