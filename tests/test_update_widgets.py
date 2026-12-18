@@ -1,36 +1,27 @@
 from unittest.mock import patch
 import sys
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QComboBox, QDialog
 
 from comfyui_control.config import Config
 from comfyui_control.update_widgets import UpdateDialog
 
 
-def test_update_offers_both_methods_and_accepts_git_without_cli(app, tmp_path):
+def test_update_uses_comfy_cli_only_without_git_method_or_pip_checkbox(app, tmp_path):
     (tmp_path / "main.py").touch()
     dialog = UpdateDialog(Config(comfy_dir=str(tmp_path), python=sys.executable))
-    assert [dialog.method.itemData(i) for i in range(dialog.method.count())] == ["git", "cli"]
-    assert "comfy update" in dialog.method.itemText(1)
-    assert not dialog.python.parentWidget().isEnabled()
-    dialog._accept()
-    assert dialog.result() == QDialog.DialogCode.Accepted
-    assert dialog.result_config.update_method == "git"
-
-
-def test_cli_choice_selects_environment_and_disables_git_only_pip(app, tmp_path):
-    (tmp_path / "main.py").touch()
-    config = Config(comfy_dir=str(tmp_path), python=sys.executable, install_requirements=True)
-    dialog = UpdateDialog(config)
-    dialog.method.setCurrentIndex(dialog.method.findData("cli"))
-    assert dialog.python.parentWidget().isEnabled()
-    assert not dialog.requirements.isEnabled()
+    assert not hasattr(dialog, "method")
+    assert not hasattr(dialog, "requirements")
+    assert not dialog.findChildren(QComboBox)
+    assert "comfy update" in dialog.description.text()
     dialog.python.setText("/selected/venv/bin/python")
+    dialog.comfy_cli.setText("/custom/bin/comfy")
     with patch.object(Config, "cli_update", return_value=(["comfy", "update"], {})), patch.object(Config, "validate"):
         dialog._accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted
     assert dialog.result_config.python == "/selected/venv/bin/python"
+    assert dialog.result_config.comfy_cli == "/custom/bin/comfy"
     assert dialog.result_config.update_method == "cli"
-    assert config.update_method == "git"  # Original is untouched until accepted by the main window.
 
 
 def test_invalid_cli_environment_keeps_dialog_open(app, tmp_path):
@@ -41,17 +32,6 @@ def test_invalid_cli_environment_keeps_dialog_open(app, tmp_path):
     assert dialog.result_config is None
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert "Choose environment" in warning.call_args.args[2]
-
-
-def test_git_requirements_enable_python_but_do_not_require_comfy_cli(app, tmp_path):
-    (tmp_path / "main.py").touch()
-    dialog = UpdateDialog(Config(comfy_dir=str(tmp_path), python=sys.executable))
-    dialog.requirements.setChecked(True)
-    assert dialog.python.parentWidget().isEnabled()
-    with patch.object(Config, "cli_update") as cli:
-        dialog._accept()
-    cli.assert_not_called()
-    assert dialog.result_config.install_requirements
 
 
 def test_picker_chooses_environment_directory_without_resolving_python_symlink(app, tmp_path):

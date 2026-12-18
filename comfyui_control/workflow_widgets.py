@@ -9,6 +9,10 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QMes
 
 from .background_process import BackgroundProcess
 from .bundled_workflows import RELATIVE_TARGET, WORKFLOWS
+from .mdr_theme import (
+    apply_mdr_theme, heading_font, make_card, make_dialog_header, make_divider,
+    mono_font, style_dialog_buttons,
+)
 from .workflow_webui import WorkflowWebUI
 
 SETUP_NOTICE = ('Open the regular ComfyUI WebUI at least once and load each installed workflow. '
@@ -19,6 +23,7 @@ SETUP_NOTICE = ('Open the regular ComfyUI WebUI at least once and load each inst
 class WorkflowInstallDialog(QDialog):
     def __init__(self, directory, comfy_url, parent=None, *, server_state=lambda: 'stopped', start_server=None):
         super().__init__(parent)
+        apply_mdr_theme(self)
         self.directory, self.comfy_url = Path(directory), comfy_url
         self.review = None
         self.job = None
@@ -26,49 +31,71 @@ class WorkflowInstallDialog(QDialog):
         self.destroyed.connect(lambda: holder.pop('job').cancel() if holder.get('job') is not None else None)
         self.operation = None
         self.setWindowTitle('Install bundled workflows')
-        self.resize(640, 500)
+        self.resize(660, 560)
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
-        heading = QLabel('Install bundled workflows')
-        heading.setStyleSheet('font-size: 17px; font-weight: 600;')
-        layout.addWidget(heading)
-        intro = QLabel('Choose the workflows to add to this ComfyUI installation. This copies workflow files only.')
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
-        layout.addWidget(QLabel('Destination'))
-        self.destination = QLabel(str(self.directory / RELATIVE_TARGET))
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(12)
+        layout.addWidget(
+            make_dialog_header(
+                'Install bundled workflows',
+                'Choose the workflows to add to this ComfyUI installation. This copies workflow files only.',
+                self,
+            )
+        )
+
+        card, card_layout = make_card(self, margins=(16, 12, 16, 12), spacing=10)
+        dest_heading = QLabel('Destination', card)
+        dest_heading.setProperty('role', 'section-title')
+        dest_heading.setFont(heading_font(12))
+        card_layout.addWidget(dest_heading)
+        self.destination = QLabel(str(self.directory / RELATIVE_TARGET), card)
+        self.destination.setProperty('role', 'mono-muted')
+        self.destination.setFont(mono_font(10))
         self.destination.setTextFormat(Qt.TextFormat.PlainText)
         self.destination.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.destination.setWordWrap(True)
-        layout.addWidget(self.destination)
+        card_layout.addWidget(self.destination)
+        card_layout.addWidget(make_divider(card))
+
         self.choices = {}
         for filename, label in WORKFLOWS:
             choice = QCheckBox(label)
             choice.setChecked(True)
             choice.setToolTip(filename)
             choice.toggled.connect(self._controls)
-            layout.addWidget(choice)
+            card_layout.addWidget(choice)
             self.choices[filename] = choice
+        card_layout.addWidget(make_divider(card))
         self.replace = QCheckBox('Replace existing workflows (ask before replacing)')
         self.replace.setChecked(False)
-        layout.addWidget(self.replace)
-        title = QLabel('One-time setup in ComfyUI required')
-        title.setStyleSheet('font-weight: 600;')
-        layout.addWidget(title)
-        notice = QLabel(SETUP_NOTICE)
+        card_layout.addWidget(self.replace)
+        layout.addWidget(card)
+
+        notice_card, notice_layout = make_card(self, panel='tile', margins=(14, 10, 14, 10), spacing=6)
+        title = QLabel('One-time setup in ComfyUI required', notice_card)
+        title.setProperty('role', 'section-title')
+        title.setFont(heading_font(12))
+        notice_layout.addWidget(title)
+        notice = QLabel(SETUP_NOTICE, notice_card)
+        notice.setProperty('role', 'muted')
         notice.setWordWrap(True)
-        layout.addWidget(notice)
+        notice_layout.addWidget(notice)
+        layout.addWidget(notice_card)
+
         self.status = QLabel('Checking destination…')
+        self.status.setProperty('role', 'secondary')
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.status)
         self.results = QPlainTextEdit()
+        self.results.setFont(mono_font(10))
         self.results.setReadOnly(True)
         self.results.setAccessibleName('Workflow installation results')
         self.results.setMaximumHeight(130)
         self.results.hide()
         layout.addWidget(self.results)
         self.open_webui = QPushButton('Start / open ComfyUI WebUI')
+        self.open_webui.setProperty('variant', 'accent-outline')
         self.open_webui.setToolTip('Checks ComfyUI, offers to start it if stopped, and waits for readiness before opening. ' + comfy_url)
         self.open_webui.clicked.connect(self._open_webui)
         self.open_webui.hide()
@@ -85,6 +112,7 @@ class WorkflowInstallDialog(QDialog):
         self.refresh.clicked.connect(self._inspect)
         self.copy = self.buttons.addButton('Install selected', QDialogButtonBox.ButtonRole.ActionRole)
         self.copy.clicked.connect(self._install)
+        style_dialog_buttons(self.buttons, primary=self.copy)
         layout.addWidget(self.buttons)
         self.poll = QTimer(self)
         self.poll.setInterval(50)

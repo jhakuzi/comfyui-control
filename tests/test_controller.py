@@ -145,81 +145,17 @@ def make_controller(app, path):
     return c, logs, errors
 
 
-def test_update_fast_forwards_and_resumes(app, repositories):
-    upstream, local = repositories
-    (upstream / "version.txt").write_text("new version")
-    git(upstream, "add", "version.txt")
-    git(upstream, "commit", "-m", "Update")
-    git(upstream, "push")
-    c, logs, errors = make_controller(app, local)
-    try:
-        c.start()
-        wait_for(lambda: "ready" in "".join(logs))
-        old_pid = c._pid
-        c.update()
-        wait_for(lambda: c.state == "running" and c._pid != old_pid)
-        assert (local / "version.txt").read_text() == "new version"
-        assert "Update complete" in "".join(logs)
-        assert not errors
-    finally:
-        c.shutdown()
-        wait_for(lambda: c.state == "stopped")
-
-
-def test_update_preserves_changes_and_leaves_server_stopped(app, repositories):
-    _, local = repositories
-    path = local / "main.py"
-    original = (local / "main.py").read_text() + "# my local changes\n"
-    path.write_text(original)
-    c, _, errors = make_controller(app, local)
-    c.start()
-    wait_for(lambda: c.state == "running")
-    c.update()
-    wait_for(lambda: c.state == "stopped" and bool(errors))
-    assert "local changes" in errors[0]
-    assert path.read_text() == original
-
-
-def test_update_failure_does_not_restart(app, repositories):
-    _, local = repositories
-    git(local, "remote", "set-url", "origin", str(local / "missing-remote"))
-    c, _, errors = make_controller(app, local)
-    c.start()
-    wait_for(lambda: c.state == "running")
-    c.update()
-    wait_for(lambda: c.state == "stopped" and bool(errors))
-    assert "Pull ComfyUI" in errors[0]
-
-
-def test_cannot_update_parent_repository(app, tmp_path):
+def test_cannot_update_parent_repository(app, tmp_path, cli_environment):
     git(tmp_path, "init")
     nested = tmp_path / "ComfyUI"
     nested.mkdir()
     (nested / "main.py").touch()
+    prefix, _, _ = cli_environment
     c, _, errors = make_controller(app, nested)
+    c.config.python = str(prefix / "bin" / "python")
     c.update()
     wait_for(lambda: c.state == "stopped" and bool(errors))
     assert "root of its own Git checkout" in errors[0]
-
-
-def test_requirement_install_uses_selected_python_and_reports_failure(app, repositories):
-    _, local = repositories
-    interpreter = local.parent / "comfy-python"
-    arguments = local.parent / "pip-arguments.txt"
-    interpreter.write_text(
-        f'#!{sys.executable}\nimport sys\n'
-        f'open({str(arguments)!r}, "w").write(repr(sys.argv[1:]))\n'
-        'print("simulated dependency failure", flush=True)\nsys.exit(7)\n'
-    )
-    interpreter.chmod(0o755)
-    c, logs, errors = make_controller(app, local)
-    c.config.python = str(interpreter)
-    c.config.install_requirements = True
-    c.update()
-    wait_for(lambda: c.state == "stopped" and bool(errors))
-    assert arguments.read_text() == "['-m', 'pip', 'install', '-r', 'requirements.txt']"
-    assert "Install requirements" in errors[0]
-    assert "simulated dependency failure" in "".join(logs)
 
 
 @pytest.fixture
@@ -246,12 +182,16 @@ def cli_environment(tmp_path):
 
 @pytest.mark.parametrize("exit_code", [0, 9])
 def test_cli_update_uses_workspace_environment_and_resumes_only_on_success(app, repositories, cli_environment, monkeypatch, exit_code):
-    _, local = repositories
+    upstream, local = repositories
+    (upstream / "version.txt").write_text("new version")
+    git(upstream, "add", "version.txt")
+    git(upstream, "commit", "-m", "Update")
+    git(upstream, "push")
     prefix, _, report = cli_environment
     c, logs, errors = make_controller(app, local)
     c.config.python = str(prefix / "bin" / "python")
-    c.config.update_method = "cli"
-    c.config.install_requirements = True  # Must not add a second pip step for CLI.
+    # Legacy "git" value in memory or config still executes via Comfy CLI only.
+    c.config.update_method = "git"
     monkeypatch.setenv("CONDA_PREFIX", "/wrong/conda")
     monkeypatch.setenv("TEST_CLI_EXIT", str(exit_code))
     try:
@@ -266,10 +206,9 @@ def test_cli_update_uses_workspace_environment_and_resumes_only_on_success(app, 
             wait_for(lambda: c.state == "stopped" and bool(errors))
             assert "Update with Comfy CLI" in errors[0]
         else:
-            # Restore Python's startup env before the server restarts; it should
-            # keep its normal environment rather than the CLI-only overrides.
             monkeypatch.delenv("PYTHONHOME")
             wait_for(lambda: c.state == "running" and c._pid != first_pid)
+            assert (local / "version.txt").read_text() == "new version"
             assert not errors
         recorded = json.loads(report.read_text())
         assert recorded["argv"] == ["--workspace", str(local), "--skip-prompt", "update"]
@@ -290,7 +229,7 @@ def test_missing_cli_keeps_running_server_and_does_not_fall_back(app, repositori
     prefix, _, report = cli_environment
     c, logs, errors = make_controller(app, local)
     c.config.python = str(prefix / "bin" / "python")
-    c.config.update_method, c.config.comfy_cli = "cli", str(prefix / "missing-comfy")
+    c.config.comfy_cli = str(prefix / "missing-comfy")
     try:
         c.start()
         wait_for(lambda: c.state == "running")
@@ -312,7 +251,6 @@ def test_cli_preserves_local_changes_without_invoking_cli(app, repositories, cli
     (local / "main.py").write_text(original)
     c, _, errors = make_controller(app, local)
     c.config.python = str(prefix / "bin" / "python")
-    c.config.update_method = "cli"
     c.update()
     wait_for(lambda: c.state == "stopped" and bool(errors))
     assert "local changes" in errors[0]
@@ -320,8 +258,7 @@ def test_cli_preserves_local_changes_without_invoking_cli(app, repositories, cli
     assert (local / "main.py").read_text() == original
 
 
-@pytest.mark.parametrize("method", ["git", "cli"])
-def test_untracked_config_and_gpu_dumps_do_not_block_update(app, repositories, cli_environment, method):
+def test_untracked_config_and_gpu_dumps_do_not_block_update(app, repositories, cli_environment):
     upstream, local = repositories
     prefix, _, _ = cli_environment
     files = {".env": "DUMMY_VALUE=preserve-me\n", "gpucore.23211": "test dump", "gpucore.3609": "another dump"}
@@ -333,7 +270,6 @@ def test_untracked_config_and_gpu_dumps_do_not_block_update(app, repositories, c
     git(upstream, "push")
     c, logs, errors = make_controller(app, local)
     c.config.python = str(prefix / "bin/python")
-    c.config.update_method = method
     c.update()
     wait_for(lambda: "Update complete" in "".join(logs) or bool(errors))
     assert not errors
@@ -342,8 +278,7 @@ def test_untracked_config_and_gpu_dumps_do_not_block_update(app, repositories, c
         assert (local / name).read_text() == content
 
 
-@pytest.mark.parametrize("method", ["git", "cli"])
-def test_actual_untracked_collision_is_refused_by_git_without_losing_file(app, repositories, cli_environment, method):
+def test_actual_untracked_collision_is_refused_by_git_without_losing_file(app, repositories, cli_environment):
     upstream, local = repositories
     prefix, _, _ = cli_environment
     (local / "conflict.txt").write_text("my local data")
@@ -353,7 +288,6 @@ def test_actual_untracked_collision_is_refused_by_git_without_losing_file(app, r
     git(upstream, "push")
     c, _, errors = make_controller(app, local)
     c.config.python = str(prefix / "bin/python")
-    c.config.update_method = method
     c.update()
     wait_for(lambda: c.state == "stopped" and bool(errors))
     assert (local / "conflict.txt").read_text() == "my local data"

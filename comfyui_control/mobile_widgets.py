@@ -8,9 +8,14 @@ from PySide6.QtCore import Qt, QTimer, QUrl, QObject, QRunnable, QThreadPool, Si
 from PySide6.QtGui import QDesktopServices, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QVBoxLayout, QFileDialog,
-    QScrollArea, QWidget, QComboBox,
+    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGridLayout,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QVBoxLayout,
+    QFileDialog, QScrollArea, QWidget, QComboBox,
+)
+
+from .mdr_theme import (
+    apply_mdr_theme, heading_font, make_card, make_dialog_header, make_divider,
+    mono_font, style_dialog_buttons,
 )
 
 from .mobile.server import qr_svg
@@ -82,6 +87,7 @@ class WorkflowFetch(QRunnable):
 class MobileDialog(QDialog):
     def __init__(self, runtime, config, parent=None):
         super().__init__(parent)
+        apply_mdr_theme(self)
         self.runtime, self.config = runtime, config
         self.worker = None
         self.import_name = ""
@@ -92,33 +98,59 @@ class MobileDialog(QDialog):
         self.local_root = self.config.directory / "user" / "default" / "workflows"
         self.apply_after_import = False
         self.setWindowTitle("Mobile WebUI")
-        self.resize(570, 700)
+        self.resize(860, 660)
         try:
             self.settings = MobileSettings.load()
         except (ValueError, OSError):
             self.settings = MobileSettings()
         outer = QVBoxLayout(self)
+        outer.setContentsMargins(16, 14, 16, 14)
+        outer.setSpacing(12)
+        outer.addWidget(make_dialog_header("Mobile WebUI", "Configure browser access, pairing QR code, and default workflows.", self))
+
         contents = QWidget()
         layout = QVBoxLayout(contents)
+        layout.setContentsMargins(0, 0, 4, 0)
+        layout.setSpacing(12)
         area = QScrollArea()
+        area.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll_area = area
         self._initial_size_set = False
         area.setWidgetResizable(True)
         area.setWidget(contents)
         outer.addWidget(area, 1)
+
+        top_cards = QHBoxLayout()
+        top_cards.setContentsMargins(0, 0, 0, 0)
+        top_cards.setSpacing(12)
+
+        # --- Card 1: Connection & Access ---
+        conn_card, conn_layout = make_card(contents, margins=(16, 12, 16, 12), spacing=10)
+        conn_title = QLabel("Connection & Access", conn_card)
+        conn_title.setProperty("role", "section-title")
+        conn_title.setFont(heading_font(12))
+        conn_layout.addWidget(conn_title)
+        conn_layout.addWidget(make_divider(conn_card))
+
         form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(8)
         self.enabled = QCheckBox("Enable the integrated Mobile WebUI")
         self.enabled.setChecked(self.settings.enabled)
         form.addRow(self.enabled)
         self.bind = QLineEdit(self.settings.bind)
         self.bind.setPlaceholderText("127.0.0.1 (this computer), 0.0.0.0 (LAN/VPN), or interface IP")
         network_row = QHBoxLayout()
+        network_row.setSpacing(8)
         network_row.addWidget(self.bind, 1)
         self.detect = QPushButton("Use LAN / VPN")
         self.detect.clicked.connect(self._detect)
         network_row.addWidget(self.detect)
         form.addRow("Listen on IP", network_row)
         self.detected = QLabel("Detected address: " + lan_address())
+        self.detected.setProperty("role", "mono-muted")
+        self.detected.setFont(mono_font(10))
         self.detected.setTextFormat(Qt.TextFormat.PlainText)
         form.addRow(self.detected)
         self.port = QSpinBox()
@@ -140,6 +172,62 @@ class MobileDialog(QDialog):
         self.share_images.setChecked(self.settings.share_image_settings)
         self.share_images.setToolTip("Allow every browser connected to this Mobile WebUI to view and reuse image settings. Enable only for trusted devices. Live jobs, cancellation and prompt history stay separate.")
         form.addRow(self.share_images)
+        conn_layout.addLayout(form)
+        conn_layout.addStretch(1)
+        top_cards.addWidget(conn_card, 3)
+
+        # --- Card 2: Connect from Phone ---
+        phone_card, phone_layout = make_card(contents, margins=(16, 12, 16, 12), spacing=10)
+        phone_title = QLabel("Connect from Phone", phone_card)
+        phone_title.setProperty("role", "section-title")
+        phone_title.setFont(heading_font(12))
+        phone_layout.addWidget(phone_title)
+        phone_layout.addWidget(make_divider(phone_card))
+
+        self.status = QLabel()
+        self.status.setProperty("role", "secondary")
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        phone_layout.addWidget(self.status)
+        self.url = QLabel()
+        self.url.setProperty("role", "mono")
+        self.url.setFont(mono_font(10))
+        self.url.setWordWrap(True)
+        self.url.setTextFormat(Qt.TextFormat.PlainText)
+        self.url.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        phone_layout.addWidget(self.url)
+
+        qr_well, qr_well_layout = make_card(phone_card, panel="tile", margins=(10, 10, 10, 10), spacing=0)
+        self.qr = QLabel(qr_well)
+        self.qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        qr_well_layout.addWidget(self.qr, 1, Qt.AlignmentFlag.AlignCenter)
+        phone_layout.addWidget(qr_well, 1)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        self.open = QPushButton("Open in browser")
+        self.open.setProperty("variant", "accent-outline")
+        self.copy = QPushButton("Copy URL")
+        self.open.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.current_url)))
+        self.copy.clicked.connect(lambda: QApplication.clipboard().setText(self.current_url))
+        actions.addWidget(self.open)
+        actions.addWidget(self.copy)
+        phone_layout.addLayout(actions)
+        top_cards.addWidget(phone_card, 2)
+        layout.addLayout(top_cards)
+
+        # --- Card 3: Workflows ---
+        wf_card, wf_layout = make_card(contents, margins=(16, 12, 16, 12), spacing=10)
+        wf_title = QLabel("Workflows", wf_card)
+        wf_title.setProperty("role", "section-title")
+        wf_title.setFont(heading_font(12))
+        wf_layout.addWidget(wf_title)
+        wf_layout.addWidget(make_divider(wf_card))
+
+        wf_form = QFormLayout()
+        wf_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        wf_form.setHorizontalSpacing(14)
+        wf_form.setVerticalSpacing(8)
         self.default_preset = WorkflowCombo()
         self.default_preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.default_preset.setMinimumContentsLength(14)
@@ -147,44 +235,35 @@ class MobileDialog(QDialog):
         self.default_preset.opened.connect(self._scan_workflows)
         self.default_preset.activated.connect(self._local_selected)
         self.default_preset.setToolTip(str(self.local_root))
-        form.addRow("Default workflow", self.default_preset)
-        layout.addLayout(form)
-        self.status = QLabel()
-        self.status.setWordWrap(True)
-        self.status.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(self.status)
-        self.url = QLabel()
-        self.url.setWordWrap(True)
-        self.url.setTextFormat(Qt.TextFormat.PlainText)
-        self.url.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self.url)
-        self.qr = QLabel()
-        self.qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.qr, 1)
-        actions = QHBoxLayout()
-        self.open = QPushButton("Open in browser")
-        self.copy = QPushButton("Copy URL")
-        self.open.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.current_url)))
-        self.copy.clicked.connect(lambda: QApplication.clipboard().setText(self.current_url))
-        actions.addWidget(self.open)
-        actions.addWidget(self.copy)
-        layout.addLayout(actions)
+        wf_form.addRow("Default workflow", self.default_preset)
+        wf_layout.addLayout(wf_form)
+
+        wf_buttons = QGridLayout()
+        wf_buttons.setContentsMargins(0, 0, 0, 0)
+        wf_buttons.setHorizontalSpacing(8)
+        wf_buttons.setVerticalSpacing(8)
         self.import_button = QPushButton("Choose workflow file from this computer")
         self.import_button.clicked.connect(self._import)
-        layout.addWidget(self.import_button)
         self.queued_button = QPushButton("Use latest queued workflow from ComfyUI")
         self.queued_button.clicked.connect(lambda: self._fetch_workflow("ComfyUI — latest queued workflow"))
-        layout.addWidget(self.queued_button)
         self.catalog_button = QPushButton("Browse workflows saved in ComfyUI")
         self.catalog_button.clicked.connect(lambda: self._fetch_workflow("", catalog=True))
-        layout.addWidget(self.catalog_button)
+        wf_buttons.addWidget(self.import_button, 0, 0)
+        wf_buttons.addWidget(self.queued_button, 0, 1)
+        wf_buttons.addWidget(self.catalog_button, 1, 0, 1, 2)
+        wf_layout.addLayout(wf_buttons)
+
         self.workflow_status = QLabel()
+        self.workflow_status.setProperty("role", "muted")
         self.workflow_status.setWordWrap(True)
         self.workflow_status.setTextFormat(Qt.TextFormat.PlainText)
         self.workflow_status.hide()
-        layout.addWidget(self.workflow_status)
+        wf_layout.addWidget(self.workflow_status)
+        layout.addWidget(wf_card)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Close)
         self.apply_button = buttons.button(QDialogButtonBox.StandardButton.Apply)
+        style_dialog_buttons(buttons, primary=self.apply_button)
         self.apply_button.clicked.connect(self._apply)
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)

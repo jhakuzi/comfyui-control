@@ -318,11 +318,7 @@ class Controller(QObject):
             self.config.validate()
             if not shutil.which("git"):
                 raise ValueError("Git is not installed. Install it with: sudo dnf install git")
-            if self.config.update_method not in ("git", "cli"):
-                raise ValueError("Unknown update method. Choose Git or Comfy CLI.")
-            self._cli_update = self.config.cli_update() if self.config.update_method == "cli" else None
-            if self.config.update_method == "git" and self.config.install_requirements and not shutil.which(self.config.interpreter()):
-                raise ValueError("Set an explicit working ComfyUI Python executable before installing requirements.")
+            self._cli_update = self.config.cli_update()
         except (ValueError, OSError) as exc:
             self._error(str(exc))
             return
@@ -337,15 +333,10 @@ class Controller(QObject):
         self._steps = [
             ("Check repository", ["git", "rev-parse", "--show-toplevel"]),
             # Local configuration and GPU crash dumps need not be committed.
-            # Git itself rejects a pull that would overwrite untracked files.
+            # Comfy CLI handles update once repo checks confirm clean tracked state.
             ("Check local changes", ["git", "status", "--porcelain", "--untracked-files=no"]),
+            ("Update with Comfy CLI", self._cli_update[0]),
         ]
-        if self.config.update_method == "cli":
-            self._steps.append(("Update with Comfy CLI", self._cli_update[0]))
-        else:
-            self._steps.append(("Pull ComfyUI", ["git", "-c", "core.hooksPath=/dev/null", "pull", "--ff-only"]))
-            if self.config.install_requirements:
-                self._steps.append(("Install requirements", [self.config.interpreter(), "-m", "pip", "install", "-r", "requirements.txt"]))
         self._state("updating")
         self._next_step()
 
